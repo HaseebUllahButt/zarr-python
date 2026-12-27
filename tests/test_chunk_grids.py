@@ -14,6 +14,7 @@ from zarr.core.chunk_grids import (
     _guess_num_chunks_per_axis_shard,
     _guess_regular_chunks,
     full_span_chunk_size,
+    guess_chunks,
     normalize_chunks_1d,
     normalize_chunks_nd,
     resolve_outer_and_inner_chunks,
@@ -62,6 +63,41 @@ def test_guess_chunks(shape: tuple[int, ...], itemsize: int) -> None:
     assert chunk_size < (64 * 1024 * 1024)
     # doesn't make any sense to allow chunks to have zero length dimension
     assert all(0 < c <= max(s, 1) for c, s in zip(chunks, shape, strict=False))
+
+
+@pytest.mark.parametrize("min_bytes", [256 * 1024, 512 * 1024])
+def test_guess_regular_chunks_requires_min_below_max(min_bytes: int) -> None:
+    with pytest.raises(ValueError, match="Cannot have more min_bytes"):
+        _guess_regular_chunks((100, 100), 4, min_bytes=min_bytes, max_bytes=256 * 1024)
+
+
+@pytest.mark.parametrize(
+    ("shape", "expected"),
+    [((5, 0, 7), (5, 1, 7)), ((), ())],
+    ids=["empty-axis", "scalar"],
+)
+def test_guess_chunks_zero_itemsize(shape: tuple[int, ...], expected: tuple[int, ...]) -> None:
+    """A zero-byte element needs no chunk splitting or logarithm of zero."""
+    with np.errstate(divide="raise", invalid="raise"):
+        grid = guess_chunks(shape, 0)
+    _assert_chunks_equal(grid, expected, shape)
+
+
+def test_guess_chunks_respects_smaller_byte_budget() -> None:
+    """A user-supplied byte budget limits the estimated chunk size without allocating data."""
+    shape = (2048, 2048)
+    itemsize = 8
+    max_bytes = 256 * 1024
+    grid = guess_chunks(shape, itemsize, max_bytes=max_bytes)
+    assert 0 < np.prod(grid.chunk_shape) * itemsize <= max_bytes
+    assert all(0 < chunk <= dim for chunk, dim in zip(grid.chunk_shape, shape, strict=True))
+
+
+def test_guess_chunks_when_one_element_exceeds_byte_budget() -> None:
+    """One element is the smallest possible chunk, even when its size exceeds the budget."""
+    shape = (4, 5)
+    grid = guess_chunks(shape, 1024 * 1024, max_bytes=256 * 1024)
+    _assert_chunks_equal(grid, (1, 1), shape)
 
 
 class _IndexedSequence:
