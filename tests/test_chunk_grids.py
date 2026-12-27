@@ -83,9 +83,9 @@ def test_guess_chunks_zero_itemsize(shape: tuple[int, ...], expected: tuple[int,
     _assert_chunks_equal(grid, expected, shape)
 
 
-def test_guess_chunks_respects_smaller_byte_budget() -> None:
-    """A user-supplied byte budget limits the estimated chunk size without allocating data."""
-    shape = (2048, 2048)
+@pytest.mark.parametrize("shape", [(2048, 2048), (1280000,)], ids=["2d", "1d-near-budget"])
+def test_guess_chunks_respects_smaller_byte_budget(shape: tuple[int, ...]) -> None:
+    """A user-supplied byte budget is a hard limit, even when halving lands just above it."""
     itemsize = 8
     max_bytes = 256 * 1024
     grid = guess_chunks(shape, itemsize, max_bytes=max_bytes)
